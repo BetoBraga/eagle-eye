@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eagle-eye-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syntax:
+    name: Python syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 -m compileall -q app.py demo
+
+  smoke:
+    name: Docker build and CPU inference
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build the reference image
+        run: docker build --pull --platform linux/amd64 -t eagle-eye:ci .
+
+      - name: Check offline imports and empty-prediction rendering
+        run: |
+          docker run --rm --network none -i eagle-eye:ci python - <<'PY'
+          import cv2
+          import numpy as np
+          from app import detect_objects
+          from detectron2.data import MetadataCatalog
+          from detectron2.structures import Boxes, Instances
+          import torch
+
+          image = cv2.imread("demo/synthetic-stop-sign.png")
+          assert image is not None and image.shape == (256, 384, 3), "Invalid fixture"
+          instances = Instances(image.shape[:2])
+          instances.pred_boxes = Boxes(torch.empty((0, 4)))
+          instances.pred_classes = torch.empty(0, dtype=torch.int64)
+          instances.scores = torch.empty(0)
+          result = detect_objects(image, lambda _: {"instances": instances},
+                                  MetadataCatalog.get("coco_2017_val"))
+          assert result.shape == image.shape, "Unexpected annotation dimensions"
+          assert result.dtype == np.uint8, "Unexpected annotation data type"
+          ok, encoded = cv2.imencode(".png", result)
+          assert ok and len(encoded) > 0, "PNG encoding failed"
+          PY
+
+      - name: Run real inference on the stop-sign fixture
+        run: |
+          mkdir -p ci-output
+          docker run --rm -v "$PWD/ci-output:/output" eagle-eye:ci \
+            python demo/run_fixture.py demo/synthetic-stop-sign.png /output/annotated.png \
+            | tee ci-output/inference.log
+
+      - name: Verify detection and output PNG
+        run: |
+          python3 - <<'PY'
+          import json
+          import struct
+          from pathlib import Path
+
+          log = Path("ci-output/inference.log").read_text().splitlines()
+          result = json.loads(next(line for line in reversed(log) if line.startswith("{")))
+          assert any(d["class"] == "stop sign" and d["score"] >= 0.5
+                     for d in result["detections"]), result
+          png = Path("ci-output/annotated.png").read_bytes()
+          assert png[:8] == b"\x89PNG\r\n\x1a\n", "Invalid PNG signature"
+          assert png[12:16] == b"IHDR", "Missing PNG header"
+          assert struct.unpack(">II", png[16:24]) == (384, 256), "Unexpected image size"
+          print("Stop-sign detection and annotated PNG verified.")
+          PY
