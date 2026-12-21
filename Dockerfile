@@ -1,26 +1,23 @@
-FROM python:3.8-slim
+FROM python:3.11-slim-bookworm
 
-# Instala dependências do sistema (ffmpeg para manipulação de vídeo e bibliotecas para OpenCV)
-RUN apt-get update && apt-get install -y \
-    ffmpeg \
-    libsm6 \
-    libxext6 \
- && rm -rf /var/lib/apt/lists/*
+# Build Detectron2 against the installed CPU PyTorch instead of archived wheels.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential git libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
 
-# Instala o PyTorch (versão CPU) e torchvision
-RUN pip install --no-cache-dir torch==1.8.0+cpu torchvision==0.9.0+cpu -f https://download.pytorch.org/whl/torch_stable.html
+RUN python -m pip install --no-cache-dir \
+    "setuptools<81" wheel ninja numpy==1.26.4
+RUN python -m pip install --no-cache-dir \
+    torch==2.7.1 torchvision==0.22.1 \
+    --index-url https://download.pytorch.org/whl/cpu
 
-# Instala outras dependências do Python
-RUN pip install --no-cache-dir streamlit opencv-python-headless pillow
+RUN python -m pip install --no-cache-dir \
+    streamlit==1.51.0 opencv-python-headless==4.11.0.86 Pillow==11.3.0
 
-# Instala o Detectron2 (versão CPU)
-RUN pip install --no-cache-dir detectron2 -f https://dl.fbaipublicfiles.com/detectron2/wheels/cpu/torch1.8/index.html
+# Pin upstream source for reproducibility; limit parallel native compilation.
+RUN MAX_JOBS=2 FORCE_CUDA=0 python -m pip install --no-cache-dir --no-build-isolation \
+    "detectron2 @ git+https://github.com/facebookresearch/detectron2.git@8b61e102e7708427e039ecd9691bf159f4d34e5d"
 
-# Define o diretório de trabalho
 WORKDIR /app
-
-# Copia o código da aplicação para dentro do container
 COPY . /app
-
-# Comando para iniciar a aplicação com Streamlit
 CMD ["streamlit", "run", "app.py"]
