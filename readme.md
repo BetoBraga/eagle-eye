@@ -1,10 +1,12 @@
 # EagleEye
 
+[![CI](https://github.com/BetoBraga/eagle-eye/actions/workflows/ci.yml/badge.svg)](https://github.com/BetoBraga/eagle-eye/actions/workflows/ci.yml)
+
 **Upload a local image, inspect COCO object predictions, and download an annotated PNG.** EagleEye is a small Streamlit front end for Detectron2's CPU Mask R-CNN model.
 
 ## Try it
 
-The repository's Dockerfile is the reference Linux/amd64 setup. It uses Python 3.8 and PyTorch 1.8 CPU, an older stack; use a local container rather than treating this setup as a production deployment. On Windows, switch Docker Desktop to Linux containers.
+The repository's Dockerfile is the reference Linux/amd64 setup. It uses Python 3.11, PyTorch 2.7.1 CPU and torchvision 0.22.1, and builds Detectron2 from a pinned upstream source revision. The first build compiles native extensions and may take several minutes. Use a local container; on Windows, switch Docker Desktop to Linux containers.
 
 ```bash
 git clone https://github.com/BetoBraga/eagle-eye.git
@@ -17,7 +19,7 @@ docker run --rm -p 127.0.0.1:8501:8501 eagle-eye:local streamlit run app.py --se
 2. Upload [the synthetic stop-sign fixture](demo/synthetic-stop-sign.png), or a local PNG/JPG/JPEG of your own. The first prediction can download the public Detectron2 weights. Allow egress to the model host if the weights are not already cached.
 3. Check the displayed labels and masks, then use **Download Annotated Image** to save `output.png`.
 
-For a native install, follow [Detectron2's compatibility matrix](https://detectron2.readthedocs.io/en/latest/tutorials/install.html) and install the matching PyTorch/torchvision pair before Detectron2. Install Streamlit, OpenCV (headless), and Pillow in the same environment, then run `python -m streamlit run app.py --server.headless true`. Do not assume the Dockerfile's archived wheel works on native Windows or a recent Python.
+For a native install, follow [Detectron2's compatibility matrix](https://detectron2.readthedocs.io/en/latest/tutorials/install.html) and install the matching PyTorch/torchvision pair before Detectron2. Install Streamlit, OpenCV (headless), and Pillow in the same environment, then run `python -m streamlit run app.py --server.headless true`. For native installation, compile Detectron2 from source against the installed PyTorch version; the documented reference environment is Linux/amd64.
 
 ## Example and reproducibility
 
@@ -27,7 +29,7 @@ For a native install, follow [Detectron2's compatibility matrix](https://detectr
 
 This 384 × 256 input was drawn for EagleEye with no source imagery. [The generator](demo/make_fixture.py) creates it with Pillow. The fixture PNG may be freely copied and redistributed. This does not change the licensing of the app, weights, or historic demo files.
 
-The checked-in output was generated in the repository's Linux/amd64 Docker image (Python 3.8, PyTorch 1.8 CPU, Detectron2 0.6 CPU). This run returned one detection: stop sign, confidence 0.9990. The result is a single synthetic fixture, not benchmark evidence. Reproduce the app's inference and rendering path without the browser by running:
+The checked-in output was generated in the historical Linux/amd64 Docker image (Python 3.8, PyTorch 1.8 CPU, Detectron2 0.6 CPU). This run returned one detection: stop sign, confidence 0.9990. The result is a single synthetic fixture, not benchmark evidence. Reproduce the app's inference and rendering path without the browser by running:
 
 ```bash
 docker run --rm eagle-eye:local python demo/run_fixture.py demo/synthetic-stop-sign.png /tmp/eagleeye-annotated.png
